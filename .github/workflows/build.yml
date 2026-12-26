@@ -1,1 +1,30 @@
-
+name: Build Singularity APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Unpack project
+        run: unzip -o singularity.zip
+      - name: Compile engine
+        run: |
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for pair in arm64-v8a:aarch64-linux-android21 armeabi-v7a:armv7a-linux-androideabi21 x86_64:x86_64-linux-android21; do
+            abi="${pair%:*}"; triple="${pair#*:}"
+            out="project/app/src/main/jniLibs/$abi"
+            mkdir -p "$out"
+            "$BIN/$triple-clang++" -std=c++17 -O3 -fPIE -pie -static-libstdc++ \
+              -Wl,-z,max-page-size=16384 project/engine/singularity.cpp -o "$out/libsingularity.so"
+            "$BIN/llvm-strip" "$out/libsingularity.so"
+          done
+      - name: Build APK
+        run: cd project && gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Singularity-APK
+          path: project/app/build/outputs/apk/debug/app-debug.apk
